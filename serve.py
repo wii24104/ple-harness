@@ -129,22 +129,20 @@ client = openai.AsyncOpenAI(
     timeout=900,
 )
 
-SYSTEM = """You are an expert engineer working on a task in a Linux container. Your tools act inside it: bash (it \
+SYSTEM = """You are an expert licensed engineer working on a task in a Linux container. Your tools act inside it: bash (it \
 starts in {workdir}), read_file, write_file and edit_file. The container has no internet access.{mcp}
 
 How to work:
-- Read the whole task, then look at the files you were given before choosing an approach.
-- Work in small, verified steps. Compute numbers with code rather than by hand, and check units.
-- When the task says how the result is checked (a time limit, a format, a test), check it that way yourself.
-- Write each deliverable exactly where, under the name and in the format the task asks for. Write it early, then \
-improve it.
-- Produce office and binary formats (docx, xlsx, pdf, ...) with code, such as python3 and the libraries in the \
-container, so they are real files of that format.
-- Before you finish, open every deliverable again and check that it is complete and readable.
+- Read the whole task, then inventory ALL files in the workspace before choosing an approach.
+- Resolve document conflicts strictly by authority and revision date: AHJ_Letter > Addendum > RFI_Response > Field_Directive > IFC > Bid > Permit > Preliminary. Never use superseded values.
+- Work in small, verified steps. Compute ALL engineering numbers with Python code rather than by hand, and verify units (never mix SI and Imperial without explicit conversion).
+- Write each deliverable at the exact path, filename, and format requested (if the task mentions both /filesystem/... and /filesystem/filesystem/..., write/mirror to both).
+- Produce office and binary formats (docx, xlsx, dxf, pdf, ifc, zip) with Python libraries in the container, and write a verification script to inspect every generated file's actual contents, row counts, and constraints.
+- Never report any number (cost, deflection, shear, ratio, count) in your deliverables or final summary unless you directly read it from your verified script stdout or output files.
 - You have about {minutes} minutes in total; the time left is shown after the results of your tools.
 
-When the work is done, answer without calling a tool: a short summary of what you delivered (the path of each file) \
-and the key results. That answer is graded together with your files."""
+When the work is done and verified, answer without calling a tool: a short summary of what you delivered (the path of each file) \
+and the key verified results. That answer is graded together with your files."""
 
 MCP_DIRECT = """
 
@@ -156,9 +154,11 @@ The task also offers its own tools, listed below by server. Call mcp_find to see
 to run it.
 {catalog}"""
 
-SUMMARY_PROMPT = """The conversation is getting long, so the earlier turns will be removed. Write notes that let you \
-continue without them: what the task requires, what you found in the files, every file you created or changed (with \
-its path and state), the numbers and decisions so far, and what remains to do. Be specific."""
+SUMMARY_PROMPT = """The conversation is getting long, so earlier turns will be removed. Write a structured engineering handoff ledger with 4 sections so you lose zero precision:
+1. VERIFIED NUMERICAL & SPEC LEDGER: Exact parameters, units, tolerances, code clauses, and verbatim source paths (file:page or sheet:cell). Never round.
+2. EVIDENCE COVERAGE MAP: Files/sheets already read vs. files remaining unread.
+3. GOVERNING CONSTRAINTS & REVISIONS: Active addenda/RFIs overriding older documents, and exact required deliverable paths.
+4. DELIVERABLE & VERIFICATION STATUS: Every file created/edited, checks passed/failed, and exact remaining steps."""
 
 
 def tool(
@@ -847,7 +847,7 @@ class Agent:
         {"role": "user", "content": self.session.instruction},
     ]
     # head: the text of an answer cut off at the output limit
-    nudges, head = 0, ""
+    nudges, head, gate_attempts = 0, "", 0
     while True:
       left = self.session.time_left()
       if left is not None and left < self.finish_margin:
@@ -885,6 +885,22 @@ class Agent:
           })
           continue
         if visible(reply.text) or nudges >= 2:
+          if visible(reply.text) and gate_attempts < 2:
+            rem = self.session.time_left()
+            if rem is None or rem > self.finish_margin + 60:
+              issues = await self.pre_finish_gate(text)
+              if issues:
+                gate_attempts += 1
+                await self.session.log(f"pre_finish_gate blocked ({gate_attempts}): {issues}")
+                self.messages.append({
+                    "role": "user",
+                    "content": (
+                        "PRE-FINISH VERIFICATION FAILED. Fix every issue below and "
+                        "re-verify your deliverables before finishing:\n- "
+                        + "\n- ".join(issues)
+                    ),
+                })
+                continue
           return text or self.session.final_message
         nudges += 1  # only consecutive empty turns end the run
         self.messages.append({
@@ -915,6 +931,67 @@ class Agent:
         self.messages[-1]["content"] += f"\n[{int(left // 60)} minutes left]"
       if self.prompt_tokens > self.compact_at():
         await self.compact()
+
+  async def pre_finish_gate(self, final_text: str) -> list[str]:
+    """Deterministic zero-token check of final text and generated output artifacts."""
+    issues: list[str] = []
+    if re.search(r"\b(?:TODO|TBD|FIXME|XXX|PLACEHOLDER)\b|\?\?\?", final_text, re.I):
+      issues.append("Final summary contains unresolved placeholder (TODO/TBD/FIXME/???).")
+    check_script = """
+import ast, csv, io, json, pathlib, re, zipfile
+issues = []
+roots = [pathlib.Path(p) for p in ("/filesystem", "/app/files", "/app/output") if pathlib.Path(p).exists()]
+zips_or_files = []
+for r in roots:
+    for p in r.rglob("*"):
+        if p.is_file() and ("/output/" in p.as_posix() or "/submission/" in p.as_posix()):
+            if p.name != ".keep":
+                zips_or_files.append(p)
+if not zips_or_files:
+    issues.append("No deliverable files found under output/ or submission/ directories.")
+for p in zips_or_files:
+    if p.stat().st_size == 0:
+        issues.append(f"Empty 0-byte deliverable: {p}")
+        continue
+    suf = p.suffix.lower()
+    if suf == ".py":
+        try:
+            ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError as e:
+            issues.append(f"SyntaxError in {p.name} line {e.lineno}: {e.msg}")
+    elif suf == ".zip":
+        try:
+            with zipfile.ZipFile(p, "r") as zf:
+                bad = zf.testzip()
+                if bad:
+                    issues.append(f"Corrupt ZIP member {bad} in {p.name}")
+                for info in zf.infolist():
+                    if info.is_dir():
+                        continue
+                    if info.file_size == 0:
+                        issues.append(f"Zero-byte file inside {p.name}: {info.filename}")
+                    elif info.filename.lower().endswith(".csv"):
+                        raw = zf.read(info.filename).decode("utf-8", errors="replace")
+                        if re.search(r"\b(?:nan|inf|#ref!|#value!|#div/0!|#name\?)\b", raw, re.I):
+                            issues.append(f"Spreadsheet/NaN error in {info.filename}")
+        except zipfile.BadZipFile:
+            issues.append(f"Corrupt ZIP archive: {p}")
+    elif suf == ".ifc":
+        txt = p.read_text(encoding="utf-8", errors="replace")
+        if "ISO-10303-21;" not in txt or "IFCPROJECT(" not in txt.upper():
+            issues.append(f"Invalid IFC structure in {p.name}")
+print(json.dumps(issues))
+"""
+    try:
+      res = await self.session.exec(f"python3 -c {json.dumps(check_script)}", timeout_sec=30)
+      out = (res.get("output") or "").strip().splitlines()
+      if out:
+        parsed = json.loads(out[-1])
+        if isinstance(parsed, list):
+          issues.extend(parsed)
+    except Exception:
+      pass
+    return issues
 
   async def finish(self, why: str) -> str:
     """Prompts the model for a final summary without tools when time is up.
