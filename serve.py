@@ -66,7 +66,7 @@ DIRECT_MCP_CHARS = 40_000
 MAX_TOOLS = 128
 KEEP_RECENT_RESULTS = 12
 FINISH_MARGIN_SEC = 180
-RETRY_WAITS = (5, 15, 30, 60, 120)
+RETRY_WAITS = (5, 15, 30, 60, 120, 120, 120)
 # How endpoints word an error saying the conversation no longer fits (xAI's:
 # "maximum prompt length is N but the request contains M tokens"). OpenAI's
 # error for too many tools ("'tools': array too long") does not match.
@@ -972,7 +972,7 @@ for p in zips_or_files:
                         issues.append(f"Zero-byte file inside {p.name}: {info.filename}")
                     elif info.filename.lower().endswith(".csv"):
                         raw = zf.read(info.filename).decode("utf-8", errors="replace")
-                        if re.search(r"\b(?:nan|inf|#ref!|#value!|#div/0!|#name\?)\b", raw, re.I):
+                        if re.search(r"\b(?:nan|inf|#ref!|#value!|#div/0!|#name\\?)\b", raw, re.I):
                             issues.append(f"Spreadsheet/NaN error in {info.filename}")
         except zipfile.BadZipFile:
             issues.append(f"Corrupt ZIP archive: {p}")
