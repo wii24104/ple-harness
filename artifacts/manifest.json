@@ -1,7 +1,7 @@
 {
   "format": 1,
   "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-  "created": "2026-12-29T11:20:43Z",
+  "created": "2026-12-29T12:28:21Z",
   "harness": {
     "name": "custom-openai",
     "model_api": "gemini/gemini-3.5-flash-lite",
@@ -16,7 +16,7 @@
       "taskbridge.py": "100644 26cc3d6cf8dbcaed859731ce9a6881f4ca8bfe40",
       "tests/test_pre_finish_gate.py": "100644 a1f00011d272a91213c1404dbe0f19f671455906"
     },
-    "commit": "af4615e411d11c267f966e78abfd6d6d2c9a90d6",
+    "commit": "6e27a9c6be4952b1b7505ed204902c8576c5a04f",
     "dirty": false
   },
   "tasks": {
@@ -35,12 +35,12 @@
       "skipped": []
     },
     "data-hall-device-takeoff": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "run": "custom-openai-20261229-105159",
       "trial": "data-hall-device-takeoff__c6QKDfA",
       "ended": "ok",
       "reward": 0.069565,
       "tree": "012f8b2d5502fe13acc8cab5b5a80385bc7eef23e64f0b44e03f493af2c50277",
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "files": {
         "filesystem/final_batch4__electrical_task17_ec_0205_d100__blind/output/submission.zip": "66e7b3c8d677393e11cbaaec6e8bd3c257ae9bcd"
       },
@@ -49,16 +49,44 @@
       "skipped": []
     },
     "mv-conveyance-study": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "run": "custom-openai-20261229-105159",
       "trial": "mv-conveyance-study__TidK5C5",
       "ended": "ok",
       "reward": 0.074028,
       "tree": "012f8b2d5502fe13acc8cab5b5a80385bc7eef23e64f0b44e03f493af2c50277",
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "files": {
         "filesystem/final_batch4__electrical_task12_conveyance_study__blind/output/submission.zip": "354bd4f5c350f4722c6e3e2f06fbf49dd16dde91"
       },
       "final_message": "b7cc76b4638853d09ae61d68e5c626527bc8f1de",
+      "deleted": [],
+      "skipped": []
+    },
+    "cooling-water-flush-plan": {
+      "run": "custom-openai-20261229-115436",
+      "trial": "cooling-water-flush-plan__kUcpbU7",
+      "ended": "ok",
+      "reward": 0.075,
+      "tree": "012f8b2d5502fe13acc8cab5b5a80385bc7eef23e64f0b44e03f493af2c50277",
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "files": {
+        "filesystem/final_batch4__mechanical_task5_pcw_flush_mop__blind/output/submission.zip": "f7dd1934e3790e944ea061adbcee95db0757f1d6"
+      },
+      "final_message": "eadf090e27d09c8cb21fefc010e7e74ba02d67b4",
+      "deleted": [],
+      "skipped": []
+    },
+    "heat-rejection-life-cycle-cost": {
+      "run": "custom-openai-20261229-115436",
+      "trial": "heat-rejection-life-cycle-cost__y3rENe8",
+      "ended": "ok",
+      "reward": 0.135714,
+      "tree": "012f8b2d5502fe13acc8cab5b5a80385bc7eef23e64f0b44e03f493af2c50277",
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "files": {
+        "filesystem/final_batch4__mechanical_task3_ct_heat_lcc__blind/output/submission.zip": "dd4792a2d5c896fd217a35e30eac76a8dfcadc65"
+      },
+      "final_message": "aa4e096a433f7ccfcc55ade8b2828df06fde2c86",
       "deleted": [],
       "skipped": []
     }
