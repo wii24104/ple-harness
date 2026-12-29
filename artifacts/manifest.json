@@ -1,36 +1,64 @@
 {
   "format": 1,
   "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-  "created": "2026-12-29T06:45:35Z",
+  "created": "2026-12-29T11:20:43Z",
   "harness": {
     "name": "custom-openai",
     "model_api": "gemini/gemini-3.5-flash-lite",
-    "tree": "6b5fc0cc3843f78ab6a7e32ffb82de645f9e9e890d448b2c9c423844ef7fa084",
+    "tree": "012f8b2d5502fe13acc8cab5b5a80385bc7eef23e64f0b44e03f493af2c50277",
     "files": {
       ".gitignore": "100644 fda3ba9bfb473fac576abce66431240652b74131",
       "LICENSE": "100644 261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
       "README.md": "100644 a4fad72e81ca01ccd7ca9e8064cc5944a858a1eb",
       "requirements.txt": "100644 13ba6dbe5a230d71da63dd42ee49e86f580056dc",
-      "serve.py": "100644 e11014b6677b896ea8ee8b4c2a8c1d4439bc6b9a",
+      "serve.py": "100644 5971741308ac78d16edde09d0ab5267159f03c11",
       "submission.yaml": "100644 887a2956cc0dbdb48182f4a138011d6e0e4285b6",
       "taskbridge.py": "100644 26cc3d6cf8dbcaed859731ce9a6881f4ca8bfe40",
-      "tests/test_pre_finish_gate.py": "100644 2c5c6c70add384ffea12bd5eb0e92535521ad57b"
+      "tests/test_pre_finish_gate.py": "100644 a1f00011d272a91213c1404dbe0f19f671455906"
     },
-    "commit": "a1b48463cd9ad258ef89b9affa8b2c9104e85769",
+    "commit": "af4615e411d11c267f966e78abfd6d6d2c9a90d6",
     "dirty": false
   },
   "tasks": {
     "wind-diaphragm-shear": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "run": "custom-openai-20261229-063507",
       "trial": "wind-diaphragm-shear__RJ4r3Uo",
       "ended": "ok",
       "reward": 0.069841,
       "tree": "6b5fc0cc3843f78ab6a7e32ffb82de645f9e9e890d448b2c9c423844ef7fa084",
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "files": {
         "filesystem/final_batch4__structural_task5_wind_diaphragm_shear__blind/output/submission.zip": "6d06ea85c0aedd494777efaad7c4cdea34a4c4e5"
       },
       "final_message": "d76d7b03330d0d3623c748e9690a0ca04a081a6d",
+      "deleted": [],
+      "skipped": []
+    },
+    "data-hall-device-takeoff": {
+      "run": "custom-openai-20261229-105159",
+      "trial": "data-hall-device-takeoff__c6QKDfA",
+      "ended": "ok",
+      "reward": 0.069565,
+      "tree": "012f8b2d5502fe13acc8cab5b5a80385bc7eef23e64f0b44e03f493af2c50277",
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "files": {
+        "filesystem/final_batch4__electrical_task17_ec_0205_d100__blind/output/submission.zip": "66e7b3c8d677393e11cbaaec6e8bd3c257ae9bcd"
+      },
+      "final_message": "b2601f85bbdde577ef080c930272b714e75cc30d",
+      "deleted": [],
+      "skipped": []
+    },
+    "mv-conveyance-study": {
+      "run": "custom-openai-20261229-105159",
+      "trial": "mv-conveyance-study__TidK5C5",
+      "ended": "ok",
+      "reward": 0.074028,
+      "tree": "012f8b2d5502fe13acc8cab5b5a80385bc7eef23e64f0b44e03f493af2c50277",
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "files": {
+        "filesystem/final_batch4__electrical_task12_conveyance_study__blind/output/submission.zip": "354bd4f5c350f4722c6e3e2f06fbf49dd16dde91"
+      },
+      "final_message": "b7cc76b4638853d09ae61d68e5c626527bc8f1de",
       "deleted": [],
       "skipped": []
     }
