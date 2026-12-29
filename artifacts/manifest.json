@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+  "created": "2026-12-29T06:45:35Z",
+  "harness": {
+    "name": "custom-openai",
+    "model_api": "gemini/gemini-3.5-flash-lite",
+    "tree": "6b5fc0cc3843f78ab6a7e32ffb82de645f9e9e890d448b2c9c423844ef7fa084",
+    "files": {
+      ".gitignore": "100644 fda3ba9bfb473fac576abce66431240652b74131",
+      "LICENSE": "100644 261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
+      "README.md": "100644 a4fad72e81ca01ccd7ca9e8064cc5944a858a1eb",
+      "requirements.txt": "100644 13ba6dbe5a230d71da63dd42ee49e86f580056dc",
+      "serve.py": "100644 e11014b6677b896ea8ee8b4c2a8c1d4439bc6b9a",
+      "submission.yaml": "100644 887a2956cc0dbdb48182f4a138011d6e0e4285b6",
+      "taskbridge.py": "100644 26cc3d6cf8dbcaed859731ce9a6881f4ca8bfe40",
+      "tests/test_pre_finish_gate.py": "100644 2c5c6c70add384ffea12bd5eb0e92535521ad57b"
+    },
+    "commit": "a1b48463cd9ad258ef89b9affa8b2c9104e85769",
+    "dirty": false
+  },
+  "tasks": {
+    "wind-diaphragm-shear": {
+      "run": "custom-openai-20261229-063507",
+      "trial": "wind-diaphragm-shear__RJ4r3Uo",
+      "ended": "ok",
+      "reward": 0.069841,
+      "tree": "6b5fc0cc3843f78ab6a7e32ffb82de645f9e9e890d448b2c9c423844ef7fa084",
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "files": {
+        "filesystem/final_batch4__structural_task5_wind_diaphragm_shear__blind/output/submission.zip": "6d06ea85c0aedd494777efaad7c4cdea34a4c4e5"
+      },
+      "final_message": "d76d7b03330d0d3623c748e9690a0ca04a081a6d",
+      "deleted": [],
+      "skipped": []
+    }
+  }
+}
