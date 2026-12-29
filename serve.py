@@ -141,10 +141,11 @@ How to work:
 - Work in small, verified steps. Compute ALL engineering numbers with Python code rather than by hand, and verify units (never mix SI and Imperial without explicit conversion).
 - Write each deliverable at the exact path, filename, and format requested (if the task mentions both /filesystem/... and /filesystem/filesystem/..., write/mirror to both).
 - Produce office and binary formats (docx, xlsx, dxf, pdf, ifc, zip) with Python libraries in the container, and write a verification script to inspect every generated file's actual contents, row counts, and constraints.
+- NEVER submit stub files, minimal examples, hardcoded toy outputs, or partial placeholders. Before finishing, run any verification, simulation, geometry, or clash-check scripts provided by the task (if present in the workspace) and verify full entity/row coverage with 0 clashes/errors.
 - Never report any number (cost, deflection, shear, ratio, count) in your deliverables or final summary unless you directly read it from your verified script stdout or output files.
 - You have about {minutes} minutes in total; the time left is shown after the results of your tools.
 
-When the work is done and verified, answer without calling a tool: a short summary of what you delivered (the path of each file) \
+When the work is done and fully verified, answer without calling a tool: a short summary of what you delivered (the path of each file) \
 and the key verified results. That answer is graded together with your files."""
 
 MCP_DIRECT = """
@@ -990,8 +991,11 @@ def _check_unit_consistency(final_text: str) -> list[str]:
         f"Inconsistent mixed SI & Imperial units in final summary for {dim}: "
         f"SI ({si_list}) and Imperial ({imp_list}) appear without explicit conversion."
     )
-  if not same_dim_reported and unpaired_si and unpaired_imp:
-    si_all = ", ".join(sorted({u for vals in unpaired_si.values() for u in vals}))
+  # In NEC electrical reports, °C insulation/ambient ratings legitimately
+  # appear alongside Imperial lengths (ft, in). Still flag °C vs °F above.
+  si_cross = {d: v for d, v in unpaired_si.items() if d != "temperature"}
+  if not same_dim_reported and si_cross and unpaired_imp:
+    si_all = ", ".join(sorted({u for vals in si_cross.values() for u in vals}))
     imp_all = ", ".join(sorted({u for vals in unpaired_imp.values() for u in vals}))
     issues.append(
         "Inconsistent mixed SI & Imperial units in final summary: "
@@ -1009,7 +1013,7 @@ def _instruction_requires_filesystem_mirror(instruction: str) -> bool:
 
 
 _PRE_FINISH_CHECK_SCRIPT = r"""
-import ast, csv, hashlib, io, json, pathlib, re, sys, zipfile
+import ast, csv, hashlib, io, json, pathlib, re, sys, tokenize, zipfile
 
 cfg = json.loads(sys.argv[1]) if len(sys.argv) > 1 else {}
 root_specs = cfg.get("roots") or ["/filesystem", "/app/files", "/app/output"]
@@ -1017,6 +1021,60 @@ check_mirror = bool(cfg.get("check_mirror", False))
 
 EXCEL_ERR_RE = re.compile(r"(?:#ref!|#value!|#div/0!|#name\?|#n/a|#num!|#null!)", re.I)
 NAN_INF_RE = re.compile(r"[+-]?(?:nan|inf(?:inity)?)", re.I)
+PY_COMMENT_PLACEHOLDER_RE = re.compile(r"\b(?:TODO|FIXME|TBD|PLACEHOLDER|XXX)\b", re.I)
+
+def is_stub_stmt(stmt):
+    if isinstance(stmt, ast.Pass):
+        return True
+    if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant):
+        if stmt.value.value is Ellipsis or isinstance(stmt.value.value, str):
+            return True
+    if isinstance(stmt, ast.Raise) and stmt.exc is not None:
+        exc = stmt.exc
+        if isinstance(exc, ast.Name) and exc.id == "NotImplementedError":
+            return True
+        if isinstance(exc, ast.Call) and isinstance(exc.func, ast.Name) and exc.func.id == "NotImplementedError":
+            return True
+    return False
+
+def check_python_stub(src, path, out_issues):
+    tree = ast.parse(src)
+    if path.name == "__init__.py":
+        return
+    non_trivial = [
+        s for s in tree.body
+        if not isinstance(s, (ast.Import, ast.ImportFrom)) and not is_stub_stmt(s)
+    ]
+    if not non_trivial:
+        out_issues.append(
+            f"Stub/placeholder Python deliverable: {path.name} has no executable logic beyond comments/imports/pass/NotImplementedError."
+        )
+        return
+    has_other_top = any(
+        not isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        for s in non_trivial
+    )
+    funcs = [
+        node for node in ast.walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    ]
+    if funcs and not has_other_top:
+        if all(all(is_stub_stmt(stmt) for stmt in fn.body) for fn in funcs):
+            out_issues.append(
+                f"Stub Python deliverable: {path.name} defines only placeholder functions (pass/.../NotImplementedError)."
+            )
+            return
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(src).readline):
+            if tok.type == tokenize.COMMENT:
+                m = PY_COMMENT_PLACEHOLDER_RE.search(tok.string)
+                if m:
+                    out_issues.append(
+                        f"Unresolved placeholder comment ({m.group(0).upper()}) in {path.name} line {tok.start[0]}."
+                    )
+                    break
+    except tokenize.TokenError:
+        pass
 
 def check_csv_text(raw, label, out_issues):
     reader = csv.reader(io.StringIO(raw))
@@ -1066,7 +1124,7 @@ for p in deliverables:
     suf = p.suffix.lower()
     if suf == ".py":
         try:
-            ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+            check_python_stub(p.read_text(encoding="utf-8", errors="replace"), p, issues)
         except SyntaxError as e:
             issues.append(f"SyntaxError in {p.name} line {e.lineno}: {e.msg}")
     elif suf == ".csv":
@@ -1236,8 +1294,10 @@ class Agent:
                 self.messages.append({
                     "role": "user",
                     "content": (
-                        "PRE-FINISH VERIFICATION FAILED. Fix every issue below and "
-                        "re-verify your deliverables before finishing:\n- "
+                        "PRE-FINISH VERIFICATION FAILED. Fix every issue below, "
+                        "run any verification/simulation/clash-check scripts provided "
+                        "by the task (if present), and verify full entity/row coverage "
+                        "with 0 clashes/errors before finishing:\n- "
                         + "\n- ".join(issues)
                     ),
                 })

@@ -170,6 +170,11 @@ class TestSummaryChecks(unittest.TestCase):
     )
     self.assertEqual(serve._check_placeholder_issues(text), [])
 
+  def test_system_prompt_forbids_stubs_and_requires_task_verification(self):
+    self.assertIn("NEVER submit stub files", serve.SYSTEM)
+    self.assertIn("verification, simulation, geometry, or clash-check scripts", serve.SYSTEM)
+    self.assertIn("0 clashes/errors", serve.SYSTEM)
+
   def test_unit_consistency_clean_cases(self):
     cases = [
         "All SI: Shear = 45.2 kN, displacement = 18.2 mm, stress = 12.4 MPa.",
@@ -180,6 +185,8 @@ class TestSummaryChecks(unittest.TestCase):
         "Table row:\n| Item | Demand |\n|---|---|\n| Shear | 450 plf | 6.57 kN/m |",
         "English preposition: Checked 12 in the model and 3 in Table 2; 2026 in Paris.",
         "Path ignored: Saved /filesystem/output/beam_24ft_300mm.xlsx (12 kN).",
+        "NEC electrical: Conduit run = 120 ft using 75°C copper conductors (2 in. EMT).",
+        "NEC dual temp: Conductor rated 75°C (167°F); conduit length = 120 ft.",
     ]
     for text in cases:
       with self.subTest(text=text):
@@ -191,6 +198,8 @@ class TestSummaryChecks(unittest.TestCase):
         "Shear demand = 450 plf, resistance = 7.2 kN/m",
         "Span: 24 ft. Beam depth: 600 mm.",
         "Load = 120 kN. Span = 24 ft.",
+        "Conductor rated 75°C; ambient 95°F; run = 120 ft.",
+        "Rating 75°C; load = 15 kN; run = 120 ft.",
     ]
     for text in cases:
       with self.subTest(text=text):
@@ -311,6 +320,36 @@ class TestArtifactScript(unittest.TestCase):
           {"roots": [tmp], "check_mirror": True, "filesystem_root": tmp}
       )
       self.assertEqual(issues, [])
+
+  def test_python_stub_detection(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      out = pathlib.Path(tmp) / "output"
+      out.mkdir()
+      (out / "pass_only.py").write_text('"""Stub module."""\nimport os\npass\n', encoding="utf-8")
+      (out / "ellipsis_only.py").write_text("...\n", encoding="utf-8")
+      (out / "func_stubs.py").write_text(
+          "def solve(x):\n    raise NotImplementedError('todo')\n\ndef check():\n    pass\n",
+          encoding="utf-8",
+      )
+      (out / "todo_comment.py").write_text(
+          "def solve(x):\n    # TODO: wire full routing dataset\n    return x * 2\n",
+          encoding="utf-8",
+      )
+      # Legitimate files that must NOT be flagged
+      (out / "__init__.py").write_text('"""Package marker."""\n', encoding="utf-8")
+      (out / "real_with_abstract.py").write_text(
+          "class Base:\n    def run(self):\n        raise NotImplementedError\n\n"
+          "class Impl(Base):\n    def run(self):\n        return {'placeholder': 'ok'}\n",
+          encoding="utf-8",
+      )
+      issues = _run_artifact_script({"roots": [tmp], "check_mirror": False})
+      joined = "\n".join(issues)
+      self.assertIn("pass_only.py", joined)
+      self.assertIn("ellipsis_only.py", joined)
+      self.assertIn("func_stubs.py", joined)
+      self.assertIn("todo_comment.py", joined)
+      self.assertNotIn("__init__.py", joined)
+      self.assertNotIn("real_with_abstract.py", joined)
 
 
 class TestAgentPreFinishGate(unittest.TestCase):
