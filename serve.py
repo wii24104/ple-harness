@@ -32,7 +32,9 @@ import asyncio
 import json
 import os
 import posixpath
+import random
 import re
+import shlex
 import sys
 import types
 from typing import Any
@@ -67,6 +69,7 @@ MAX_TOOLS = 128
 KEEP_RECENT_RESULTS = 12
 FINISH_MARGIN_SEC = 180
 RETRY_WAITS = (5, 15, 30, 60, 120, 120, 120)
+RETRY_JITTER_RATIO = 0.2
 # How endpoints word an error saying the conversation no longer fits (xAI's:
 # "maximum prompt length is N but the request contains M tokens"). OpenAI's
 # error for too many tools ("'tools': array too long") does not match.
@@ -797,6 +800,344 @@ class StreamCut(openai.OpenAIError):  # pylint: disable=g-bad-exception-name
   """
 
 
+PLACEHOLDER_RE = re.compile(
+    r"\b(?:TODO|TBD|FIXME|XXX|PLACEHOLDER)\b|\?\?\?", re.I
+)
+FILESYSTEM_ROOT_RE = re.compile(
+    r"(?<!/filesystem)(?<!/)/filesystem/(?!filesystem(?:/|$))"
+)
+FILESYSTEM_DUP_RE = re.compile(r"(?<!/)/filesystem/filesystem(?:/|\b)")
+FENCED_CODE_RE = re.compile(r"```.*?```", re.S)
+UNIX_PATH_RE = re.compile(r"(?<![A-Za-z0-9_])/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)+")
+BETWEEN_CONVERSION_RE = re.compile(
+    r"^\s*(?:\(|=\s*|≈\s*|~\s*|→\s*|->\s*|=>\s*|/\s*|[—–-]\s*)",
+)
+CONVERSION_KEYWORD_RE = re.compile(
+    r"\bequiv(?:alent)?\b|\bconvert(?:ed|s|ing)?\b", re.I
+)
+# Ordered from compound/specific units to simple units so e.g. kN/m matches
+# line_load before kN matches force.
+UNIT_MEASURE_RE = re.compile(
+    r"""(?<![A-Za-z0-9_./])
+    \d+(?:[.,]\d+)?\s*
+    (?P<unit>
+        kg/m[3\u00b3]|kN/m[3\u00b3]|N/m[3\u00b3]|g/cm[3\u00b3]|
+        pcf|lbf?/ft[3\u00b3]|lbs?/ft[3\u00b3]|lbf?/in[3\u00b3]|lbs?/in[3\u00b3]|
+        GPa|MPa|kPa|Pa|N/mm[2\u00b2]|kN/m[2\u00b2]|N/m[2\u00b2]|
+        ksi|psi|ksf|psf|kips?/in[2\u00b2]|kips?/ft[2\u00b2]|lbf?/in[2\u00b2]|lbf?/ft[2\u00b2]|lbs?/in[2\u00b2]|lbs?/ft[2\u00b2]|
+        MN/m|kN/m|N/m|kN/mm|N/mm|
+        klf|plf|kips?/ft|k/ft|lbf?/ft|lbs?/ft|kips?/in|lbf?/in|lbs?/in|
+        MN[\u00b7\-]?m|kN[\u00b7\-]?m|N[\u00b7\-]?m|
+        kips?[\u00b7\-]ft|kips?[\u00b7\-]in|k[\u00b7\-]ft|k[\u00b7\-]in|
+        lbf?[\u00b7\-]ft|lbs?[\u00b7\-]ft|lbf?[\u00b7\-]in|lbs?[\u00b7\-]in|
+        ft[\u00b7\-]kips?|ft[\u00b7\-]lbs?|in[\u00b7\-]kips?|in[\u00b7\-]lbs?|
+        mm[2\u00b2]|cm[2\u00b2]|km[2\u00b2]|m[2\u00b2]|
+        in[2\u00b2]|ft[2\u00b2]|yd[2\u00b2]|sq\.?\s*(?:in|ft|yd)|
+        mm[3\u00b3]|cm[3\u00b3]|m[3\u00b3]|
+        in[3\u00b3]|ft[3\u00b3]|yd[3\u00b3]|cu\.?\s*(?:in|ft|yd)|
+        \u00b0C|deg\s*C|\u00b0F|deg\s*F|
+        MN|kN|N|
+        kips?|lbf|lbs?|
+        mm|cm|km|m|
+        inch(?:es)?|feet|foot|ft|yd|
+        in(?!\s+(?:the|a|an|this|that|these|those|our|your|its|their|all|both|each|every|order|total|part|case|fact|addition|accordance|compliance|line|table|file|section|summary|output|general|parallel|series|excess|progress|place|favor|detail|full|time|minutes?|hours?|seconds?|days?|percent|which|where|with|from|for|of|on|at|to|and|or|is|are|was|were|has|have|[A-Z])\b)|
+        kg|oz|slugs?
+    )
+    (?![A-Za-z0-9_/\u00b2\u00b3])""",
+    re.X,
+)
+
+
+def _classify_unit(unit: str) -> tuple[str, str]:
+  """Maps a matched engineering unit string to `(dimension, system)`."""
+  u = unit.replace("\u00b2", "2").replace("\u00b3", "3").replace("\u00b7", "-")
+  ul = re.sub(r"\s+", "", u.lower())
+  if ul in ("kg/m3", "kn/m3", "n/m3", "g/cm3"):
+    return ("density", "SI")
+  if ul in ("pcf", "lb/ft3", "lbf/ft3", "lbs/ft3", "lb/in3", "lbf/in3", "lbs/in3"):
+    return ("density", "Imperial")
+  if ul in ("gpa", "mpa", "kpa", "pa", "n/mm2", "kn/m2", "n/m2"):
+    return ("pressure_stress", "SI")
+  if ul in (
+      "ksi", "psi", "ksf", "psf",
+      "kip/in2", "kips/in2", "kip/ft2", "kips/ft2",
+      "lb/in2", "lbf/in2", "lbs/in2", "lb/ft2", "lbf/ft2", "lbs/ft2",
+  ):
+    return ("pressure_stress", "Imperial")
+  if ul in ("mn/m", "kn/m", "n/m", "kn/mm", "n/mm"):
+    return ("line_load", "SI")
+  if ul in (
+      "klf", "plf", "kip/ft", "kips/ft", "k/ft",
+      "lb/ft", "lbf/ft", "lbs/ft", "kip/in", "kips/in",
+      "lb/in", "lbf/in", "lbs/in",
+  ):
+    return ("line_load", "Imperial")
+  if ul in ("mn-m", "mnm", "kn-m", "knm", "n-m", "nm"):
+    return ("moment", "SI")
+  if ul in (
+      "kip-ft", "kips-ft", "kip-in", "kips-in", "k-ft", "k-in",
+      "lb-ft", "lbf-ft", "lbs-ft", "lb-in", "lbf-in", "lbs-in",
+      "ft-kip", "ft-kips", "ft-lb", "ft-lbs", "in-kip", "in-kips", "in-lb", "in-lbs",
+  ):
+    return ("moment", "Imperial")
+  if ul in ("mm2", "cm2", "km2", "m2"):
+    return ("area", "SI")
+  if ul in ("in2", "ft2", "yd2", "sqin", "sqft", "sqyd", "sq.in", "sq.ft", "sq.yd"):
+    return ("area", "Imperial")
+  if ul in ("mm3", "cm3", "m3"):
+    return ("volume", "SI")
+  if ul in ("in3", "ft3", "yd3", "cuin", "cuft", "cuyd", "cu.in", "cu.ft", "cu.yd"):
+    return ("volume", "Imperial")
+  if ul in ("\u00b0c", "degc"):
+    return ("temperature", "SI")
+  if ul in ("\u00b0f", "degf"):
+    return ("temperature", "Imperial")
+  if u in ("MN", "kN", "N"):
+    return ("force", "SI")
+  if ul in ("kip", "kips", "lbf", "lb", "lbs"):
+    return ("force", "Imperial")
+  if ul in ("mm", "cm", "km", "m"):
+    return ("length", "SI")
+  if ul in ("in", "inch", "inches", "ft", "foot", "feet", "yd"):
+    return ("length", "Imperial")
+  if ul == "kg":
+    return ("mass", "SI")
+  if ul in ("oz", "slug", "slugs"):
+    return ("mass", "Imperial")
+  return ("other", "unknown")
+
+
+def retry_wait_with_jitter(
+    base_wait: float, jitter_ratio: float = RETRY_JITTER_RATIO
+) -> float:
+  """Returns `base_wait` perturbed by bounded uniform jitter (`+/- jitter_ratio`)."""
+  if base_wait <= 0 or jitter_ratio <= 0:
+    return max(0.0, float(base_wait))
+  spread = base_wait * jitter_ratio
+  return round(max(0.5, base_wait + random.uniform(-spread, spread)), 1)
+
+
+def _check_placeholder_issues(final_text: str) -> list[str]:
+  """Flags unresolved placeholder tokens in the final summary."""
+  matches = PLACEHOLDER_RE.findall(final_text or "")
+  if not matches:
+    return []
+  seen: list[str] = []
+  for token in matches:
+    norm = token.upper()
+    if norm not in seen:
+      seen.append(norm)
+  return [
+      "Final summary contains unresolved placeholder "
+      f"({', '.join(seen)})."
+  ]
+
+
+def _check_unit_consistency(final_text: str) -> list[str]:
+  """Detects inconsistent mixing of SI and Imperial units without conversion."""
+  cleaned = FENCED_CODE_RE.sub(" ", final_text or "")
+  cleaned = UNIX_PATH_RE.sub(" ", cleaned)
+  unpaired_si: dict[str, set[str]] = {}
+  unpaired_imp: dict[str, set[str]] = {}
+  for line in cleaned.splitlines():
+    stripped = line.strip()
+    if not stripped:
+      continue
+    is_table_row = stripped.startswith("|") and stripped.count("|") >= 3
+    clauses = [stripped] if is_table_row else re.split(r"(?<=[.;])\s+", line)
+    for clause in clauses:
+      hits: list[tuple[int, int, str, str, str]] = []
+      for m in UNIT_MEASURE_RE.finditer(clause):
+        unit = m.group("unit")
+        dim, system = _classify_unit(unit)
+        if system != "unknown":
+          hits.append((m.start(), m.end(), dim, system, unit))
+      if not hits:
+        continue
+      paired_idx: set[int] = set()
+      has_conv_kw = bool(CONVERSION_KEYWORD_RE.search(clause))
+      if is_table_row or has_conv_kw:
+        dims_present: dict[str, dict[str, list[int]]] = {}
+        for idx, (_, _, dim, system, _) in enumerate(hits):
+          dims_present.setdefault(dim, {"SI": [], "Imperial": []})[system].append(idx)
+        for by_sys in dims_present.values():
+          if by_sys["SI"] and by_sys["Imperial"]:
+            paired_idx.update(by_sys["SI"])
+            paired_idx.update(by_sys["Imperial"])
+      for i in range(len(hits) - 1):
+        _, end1, dim1, sys1, _ = hits[i]
+        start2, _, dim2, sys2, _ = hits[i + 1]
+        if dim1 == dim2 and sys1 != sys2:
+          between = clause[end1:start2]
+          if BETWEEN_CONVERSION_RE.search(between):
+            paired_idx.add(i)
+            paired_idx.add(i + 1)
+      for idx, (_, _, dim, system, unit) in enumerate(hits):
+        if idx in paired_idx:
+          continue
+        if system == "SI":
+          unpaired_si.setdefault(dim, set()).add(unit)
+        elif system == "Imperial":
+          unpaired_imp.setdefault(dim, set()).add(unit)
+
+  issues: list[str] = []
+  same_dim_reported = False
+  for dim in sorted(set(unpaired_si) & set(unpaired_imp)):
+    same_dim_reported = True
+    si_list = ", ".join(sorted(unpaired_si[dim]))
+    imp_list = ", ".join(sorted(unpaired_imp[dim]))
+    issues.append(
+        f"Inconsistent mixed SI & Imperial units in final summary for {dim}: "
+        f"SI ({si_list}) and Imperial ({imp_list}) appear without explicit conversion."
+    )
+  if not same_dim_reported and unpaired_si and unpaired_imp:
+    si_all = ", ".join(sorted({u for vals in unpaired_si.values() for u in vals}))
+    imp_all = ", ".join(sorted({u for vals in unpaired_imp.values() for u in vals}))
+    issues.append(
+        "Inconsistent mixed SI & Imperial units in final summary: "
+        f"SI ({si_all}) and Imperial ({imp_all}) appear without explicit conversion."
+    )
+  return issues
+
+
+def _instruction_requires_filesystem_mirror(instruction: str) -> bool:
+  """True when the task references both `/filesystem/...` and `/filesystem/filesystem/...`."""
+  text = instruction or ""
+  return bool(
+      FILESYSTEM_ROOT_RE.search(text) and FILESYSTEM_DUP_RE.search(text)
+  )
+
+
+_PRE_FINISH_CHECK_SCRIPT = r"""
+import ast, csv, hashlib, io, json, pathlib, re, sys, zipfile
+
+cfg = json.loads(sys.argv[1]) if len(sys.argv) > 1 else {}
+root_specs = cfg.get("roots") or ["/filesystem", "/app/files", "/app/output"]
+check_mirror = bool(cfg.get("check_mirror", False))
+
+EXCEL_ERR_RE = re.compile(r"(?:#ref!|#value!|#div/0!|#name\?|#n/a|#num!|#null!)", re.I)
+NAN_INF_RE = re.compile(r"[+-]?(?:nan|inf(?:inity)?)", re.I)
+
+def check_csv_text(raw, label, out_issues):
+    reader = csv.reader(io.StringIO(raw))
+    for row_idx, row in enumerate(reader, start=1):
+        for cell in row:
+            val = cell.strip()
+            if not val:
+                continue
+            if EXCEL_ERR_RE.search(val) or NAN_INF_RE.fullmatch(val):
+                out_issues.append(f"Spreadsheet/NaN error ({val}) in {label} row {row_idx}")
+                return
+
+def is_deliverable(path):
+    posix = path.as_posix()
+    return path.is_file() and path.name != ".keep" and (
+        "/output/" in posix or "/submission/" in posix
+    )
+
+def file_sha256(path):
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+issues = []
+roots = [pathlib.Path(p) for p in root_specs if pathlib.Path(p).exists()]
+seen_paths = set()
+deliverables = []
+for r in roots:
+    for p in sorted(r.rglob("*")):
+        if not is_deliverable(p):
+            continue
+        key = str(p.resolve())
+        if key in seen_paths:
+            continue
+        seen_paths.add(key)
+        deliverables.append(p)
+
+if not deliverables:
+    issues.append("No deliverable files found under output/ or submission/ directories.")
+
+for p in deliverables:
+    if p.stat().st_size == 0:
+        issues.append(f"Empty 0-byte deliverable: {p}")
+        continue
+    suf = p.suffix.lower()
+    if suf == ".py":
+        try:
+            ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError as e:
+            issues.append(f"SyntaxError in {p.name} line {e.lineno}: {e.msg}")
+    elif suf == ".csv":
+        check_csv_text(p.read_text(encoding="utf-8", errors="replace"), p.name, issues)
+    elif suf == ".zip":
+        try:
+            with zipfile.ZipFile(p, "r") as zf:
+                bad = zf.testzip()
+                if bad:
+                    issues.append(f"Corrupt ZIP member {bad} in {p.name}")
+                for info in zf.infolist():
+                    if info.is_dir():
+                        continue
+                    if info.file_size == 0:
+                        issues.append(f"Zero-byte file inside {p.name}: {info.filename}")
+                    elif info.filename.lower().endswith(".csv"):
+                        raw = zf.read(info.filename).decode("utf-8", errors="replace")
+                        check_csv_text(raw, f"{p.name}:{info.filename}", issues)
+        except zipfile.BadZipFile:
+            issues.append(f"Corrupt ZIP archive: {p}")
+    elif suf == ".ifc":
+        txt = p.read_text(encoding="utf-8", errors="replace")
+        if "ISO-10303-21;" not in txt or "IFCPROJECT(" not in txt.upper():
+            issues.append(f"Invalid IFC structure in {p.name}")
+
+if check_mirror:
+    fs_root = pathlib.Path(cfg.get("filesystem_root") or "/filesystem")
+    fs_dup = fs_root / "filesystem"
+    if fs_root.exists():
+        primary = {}
+        mirrored = {}
+        for p in sorted(fs_root.rglob("*")):
+            if not is_deliverable(p):
+                continue
+            try:
+                rel_dup = p.relative_to(fs_dup)
+                mirrored[rel_dup.as_posix()] = p
+            except ValueError:
+                rel = p.relative_to(fs_root)
+                primary[rel.as_posix()] = p
+        if not fs_dup.exists():
+            issues.append(
+                f"Task mentions both /filesystem/ and /filesystem/filesystem/, but {fs_dup} does not exist."
+            )
+        else:
+            for rel in sorted(set(primary) | set(mirrored)):
+                p1 = primary.get(rel)
+                p2 = mirrored.get(rel)
+                if p1 and not p2:
+                    issues.append(
+                        f"Missing duplicated path mirror: {p1} has no counterpart at {fs_dup / rel}"
+                    )
+                elif p2 and not p1:
+                    issues.append(
+                        f"Missing duplicated path mirror: {p2} has no counterpart at {fs_root / rel}"
+                    )
+                elif p1 and p2:
+                    s1, s2 = p1.stat().st_size, p2.stat().st_size
+                    if s1 != s2:
+                        issues.append(
+                            f"Mirror size mismatch for {rel}: {p1} ({s1} bytes) vs {p2} ({s2} bytes)"
+                        )
+                    elif s1 > 0 and file_sha256(p1) != file_sha256(p2):
+                        issues.append(
+                            f"Mirror content mismatch for {rel}: {p1} differs from {p2}"
+                        )
+
+print(json.dumps(issues))
+"""
+
+
 class Agent:
   """Manages the conversation, tool execution, and context compaction loop."""
 
@@ -935,62 +1276,30 @@ class Agent:
   async def pre_finish_gate(self, final_text: str) -> list[str]:
     """Deterministic zero-token check of final text and generated output artifacts."""
     issues: list[str] = []
-    if re.search(r"\b(?:TODO|TBD|FIXME|XXX|PLACEHOLDER)\b|\?\?\?", final_text, re.I):
-      issues.append("Final summary contains unresolved placeholder (TODO/TBD/FIXME/???).")
-    check_script = """
-import ast, csv, io, json, pathlib, re, zipfile
-issues = []
-roots = [pathlib.Path(p) for p in ("/filesystem", "/app/files", "/app/output") if pathlib.Path(p).exists()]
-zips_or_files = []
-for r in roots:
-    for p in r.rglob("*"):
-        if p.is_file() and ("/output/" in p.as_posix() or "/submission/" in p.as_posix()):
-            if p.name != ".keep":
-                zips_or_files.append(p)
-if not zips_or_files:
-    issues.append("No deliverable files found under output/ or submission/ directories.")
-for p in zips_or_files:
-    if p.stat().st_size == 0:
-        issues.append(f"Empty 0-byte deliverable: {p}")
-        continue
-    suf = p.suffix.lower()
-    if suf == ".py":
-        try:
-            ast.parse(p.read_text(encoding="utf-8", errors="replace"))
-        except SyntaxError as e:
-            issues.append(f"SyntaxError in {p.name} line {e.lineno}: {e.msg}")
-    elif suf == ".zip":
-        try:
-            with zipfile.ZipFile(p, "r") as zf:
-                bad = zf.testzip()
-                if bad:
-                    issues.append(f"Corrupt ZIP member {bad} in {p.name}")
-                for info in zf.infolist():
-                    if info.is_dir():
-                        continue
-                    if info.file_size == 0:
-                        issues.append(f"Zero-byte file inside {p.name}: {info.filename}")
-                    elif info.filename.lower().endswith(".csv"):
-                        raw = zf.read(info.filename).decode("utf-8", errors="replace")
-                        if re.search(r"\b(?:nan|inf|#ref!|#value!|#div/0!|#name\\?)\b", raw, re.I):
-                            issues.append(f"Spreadsheet/NaN error in {info.filename}")
-        except zipfile.BadZipFile:
-            issues.append(f"Corrupt ZIP archive: {p}")
-    elif suf == ".ifc":
-        txt = p.read_text(encoding="utf-8", errors="replace")
-        if "ISO-10303-21;" not in txt or "IFCPROJECT(" not in txt.upper():
-            issues.append(f"Invalid IFC structure in {p.name}")
-print(json.dumps(issues))
-"""
+    issues.extend(_check_placeholder_issues(final_text))
+    issues.extend(_check_unit_consistency(final_text))
+    instruction = getattr(self.session, "instruction", "") or ""
+    cfg = {
+        "roots": ["/filesystem", "/app/files", "/app/output"],
+        "check_mirror": _instruction_requires_filesystem_mirror(instruction),
+        "filesystem_root": "/filesystem",
+    }
+    cmd = (
+        f"python3 -c {shlex.quote(_PRE_FINISH_CHECK_SCRIPT)} "
+        f"{shlex.quote(json.dumps(cfg))}"
+    )
     try:
-      res = await self.session.exec(f"python3 -c {json.dumps(check_script)}", timeout_sec=30)
+      res = await self.session.exec(cmd, timeout_sec=30)
       out = (res.get("output") or "").strip().splitlines()
       if out:
         parsed = json.loads(out[-1])
         if isinstance(parsed, list):
-          issues.extend(parsed)
-    except Exception:
-      pass
+          issues.extend(str(item) for item in parsed)
+    except Exception as exc:
+      try:
+        await self.session.log(f"pre_finish_gate artifact check error: {exc}")
+      except Exception:
+        pass
     return issues
 
   async def finish(self, why: str) -> str:
@@ -1177,18 +1486,19 @@ print(json.dumps(issues))
       # a connection error, a timeout, or a stream that errored or ended early
       except (openai.APIError, StreamCut) as exc:
         failure = exc
-      wait = next(waits, None)
-      if wait is None:
+      base_wait = next(waits, None)
+      if base_wait is None:
         raise failure
+      wait = retry_wait_with_jitter(base_wait)
       left = self.session.time_left()
       if left is not None and left - wait < reserve:
         await self.session.log(
             f"model call failed ({str(failure)[:300]}); no time left to wait"
-            f" {wait}s"
+            f" {wait:.1f}s"
         )
         raise OutOfTime(str(failure)[:300]) from failure
       await self.session.log(
-          f"model call failed ({str(failure)[:300]}); again in {wait}s"
+          f"model call failed ({str(failure)[:300]}); again in {wait:.1f}s"
       )
       await asyncio.sleep(wait)
 
