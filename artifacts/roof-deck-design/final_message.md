@@ -1,0 +1,13 @@
+I have successfully completed the structural design of the roof deck for Building A of the DC-2 Helena Data Centre in Lewis and Clark County, Montana, and generated all required deliverables into `output/submission.zip`.
+
+### Summary of Deliverables in `output/submission.zip`:
+1. **`deck_design.xlsx`**: Contains all 6 required sheets (`Zones`, `DesignBasis`, `Drifts`, `CalcSummary`, `Diaphragm`, `BOM`) formatted and populated according to the project specifications.
+2. **`roof_deck_plan.dxf`**: Encodes all zone rectangles (on layer `S-DECK-ZONE`), zone ID text labels (on layer `S-DECK-TEXT`), structural framing grid (on layer `S-FRAMING`), and roof openings `RO-1`, `RO-2`, `RO-3` (on layer `S-OPENING`).
+3. **`constraint_register.xlsx`**: Tabulates governing requirements across all applied standards and project documents in sheet `Register` (26 verified rows).
+4. **`design_basis.md`**: Comprehensive engineering narrative documenting document hierarchy and conflict resolution, snow/seismic design bases, diaphragm analysis and semi-rigid classification, and zoning decisions driven by constructability and procurement limits.
+
+### Key Verified Results:
+- **Design Basis:** Ground snow load $p_g = 63\text{ psf}$ (Risk Category II), flat roof snow load $p_f = 43.66\text{ psf}$, snow density $\gamma = 22.19\text{ pcf}$, velocity pressure $q_h = 29.93\text{ psf}$, seismic $S_{DS} = 0.44$, effective seismic weight $W_{\text{seismic}} = 26.73\text{ psf}$ (including 20% snow contribution), and roof diaphragm design force $F_{px} = 195.43\text{ kip}$.
+- **Procurement & Constructability:** Complied with the 9-week procurement allowance (excluding 16-gage steel with 14-week lead time) and respect constructability limits (2 gages used: 18-gage and 22-gage; 3 attachment patterns: `36/4`, `36/7`, `36/9`; 11 zones and 14 rectangles).
+- **Diaphragm Performance:** Analyzed as a semi-rigid diaphragm coupled with perimeter braced frame springs and axial framing stiffnesses. Maximum in-plane shear demand is $940\text{ plf}$ (under seismic Y), maximum in-plane deflection is $1.28\text{ in}$ (within the $1.60\text{ in}$ limit), and collector forces remain within the governing $58.0\text{ kip}$ splice capacity ($\Omega_0 = 2.0$).
+- **Gravity & Uplift:** Fully satisfied gravity strength, end bearing ($\ge 1.5\text{ in}$), serviceability deflection ($L/240$), and C&C wind uplift (ranging from $-32.3\text{ psf}$ interior to $-101.2\text{ psf}$ corners). All boundary and opening edge zones meet minimum attachment rules (`36/7`, 3 sidelap connectors per span).
