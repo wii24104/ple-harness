@@ -1,7 +1,7 @@
 {
   "format": 1,
   "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-  "created": "2026-12-30T06:50:19Z",
+  "created": "2026-12-30T09:37:25Z",
   "harness": {
     "name": "custom-openai",
     "model_api": "gemini/gemini-3.5-flash-lite",
@@ -16,7 +16,7 @@
       "taskbridge.py": "100644 26cc3d6cf8dbcaed859731ce9a6881f4ca8bfe40",
       "tests/test_pre_finish_gate.py": "100644 a1f00011d272a91213c1404dbe0f19f671455906"
     },
-    "commit": "782c3565ec44a312f78d7cc5628c58f5b9ed0b7c",
+    "commit": "21674d8fe34afdd27c9689bfbb0e294345ecf9a8",
     "dirty": false
   },
   "tasks": {
@@ -91,12 +91,12 @@
       "skipped": []
     },
     "roof-deck-design": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "run": "custom-openai-20261230-063108",
       "trial": "roof-deck-design__ANzFoBk",
       "ended": "ok",
       "reward": 0.071429,
       "tree": "012f8b2d5502fe13acc8cab5b5a80385bc7eef23e64f0b44e03f493af2c50277",
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "files": {
         "filesystem/final_batch4__structural_task7_roof_deck_design__blind/output/submission.zip": "4c5b2465cad94db3d112ea52c9efaa472107e3a3"
       },
@@ -105,16 +105,42 @@
       "skipped": []
     },
     "seismic-diaphragm-shear": {
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "run": "custom-openai-20261230-063108",
       "trial": "seismic-diaphragm-shear__WFUU78g",
       "ended": "ok",
       "reward": 0.164706,
       "tree": "012f8b2d5502fe13acc8cab5b5a80385bc7eef23e64f0b44e03f493af2c50277",
-      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "files": {
         "filesystem/final_batch4__structural_task6_seismic_diaphragm_shear__blind/output/submission.zip": "9461669b10c5f7e9187de05ea921a2e43e63cee9"
       },
       "final_message": "c13489dc30f4b90ad893ba9e6fec253f1100ddce",
+      "deleted": [],
+      "skipped": []
+    },
+    "division-26-specifications": {
+      "run": "custom-openai-20261230-090106",
+      "trial": "division-26-specifications__PGgwUrB",
+      "ended": "ok",
+      "reward": 0.12788,
+      "tree": "012f8b2d5502fe13acc8cab5b5a80385bc7eef23e64f0b44e03f493af2c50277",
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "files": {
+        "filesystem/final_batch4__electrical_task8_electrical_specs__blind/output/submission.zip": "aded711980510d1026f2d662f6bd047d993ddcce"
+      },
+      "final_message": "7c8e4f7f5ca52c0db8d0ebfb9b60e835ca8564a3",
+      "deleted": [],
+      "skipped": []
+    },
+    "frame-extension-method": {
+      "run": "custom-openai-20261230-090106",
+      "trial": "frame-extension-method__APEBkBe",
+      "ended": "harness: NonZeroAgentExitCodeError",
+      "reward": 0.0,
+      "tree": "012f8b2d5502fe13acc8cab5b5a80385bc7eef23e64f0b44e03f493af2c50277",
+      "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
+      "files": {},
+      "final_message": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
       "deleted": [],
       "skipped": []
     }
