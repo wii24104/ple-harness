@@ -174,6 +174,8 @@ class TestSummaryChecks(unittest.TestCase):
     self.assertIn("NEVER submit stub files", serve.SYSTEM)
     self.assertIn("verification, simulation, geometry, or clash-check scripts", serve.SYSTEM)
     self.assertIn("0 clashes/errors", serve.SYSTEM)
+    self.assertIn("Python geometry self-check script", serve.SYSTEM)
+    self.assertIn("clearances", serve.SYSTEM)
 
   def test_unit_consistency_clean_cases(self):
     cases = [
@@ -222,6 +224,36 @@ class TestSummaryChecks(unittest.TestCase):
             "Write outputs to /filesystem/filesystem/output/a.zip"
         )
     )
+
+  def test_extract_requested_outputs_patterns(self):
+    self.assertEqual(
+        serve._extract_requested_outputs(
+            "Deliver /filesystem/proj_a/output/submission.zip and mention output/submission.zip "
+            "plus submission.zip in your summary."
+        ),
+        ["/filesystem/proj_a/output/submission.zip"],
+    )
+    self.assertEqual(
+        serve._extract_requested_outputs(
+            "Write output/results.csv. Also generate /app/files/site/submission/model.ifc."
+        ),
+        ["/app/files/site/submission/model.ifc", "output/results.csv"],
+    )
+    self.assertEqual(
+        serve._extract_requested_outputs("Package all deliverables into `submission.zip`."),
+        ["submission.zip"],
+    )
+
+  def test_extract_requested_outputs_no_false_positives(self):
+    prompts = [
+        "Analyze the structural loads and summarize your findings.",
+        "Read input/data.csv and save your report inside the output directory.",
+        "Write charts to output/ or see https://example.com/output/demo.pdf for style.",
+        "Avoid globs like output/*.csv, templates like output/filename.ext, or output/v1.0.",
+    ]
+    for prompt in prompts:
+      with self.subTest(prompt=prompt):
+        self.assertEqual(serve._extract_requested_outputs(prompt), [])
 
 
 class TestArtifactScript(unittest.TestCase):
@@ -351,10 +383,91 @@ class TestArtifactScript(unittest.TestCase):
       self.assertNotIn("__init__.py", joined)
       self.assertNotIn("real_with_abstract.py", joined)
 
+  def test_requested_outputs_missing_wrong_folder_and_valid(self):
+    with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as wd:
+      fs_root = pathlib.Path(tmp)
+      wrong = fs_root / "proj_a" / "submission.zip"
+      wrong.parent.mkdir(parents=True)
+      wrong.write_bytes(b"wrong-folder-zip")
+      out_other = fs_root / "proj_a" / "output" / "other.csv"
+      out_other.parent.mkdir(parents=True)
+      out_other.write_text("a,b\n1,2\n", encoding="utf-8")
+
+      # Missing requested absolute path -> blocks and lists existing files
+      issues = _run_artifact_script({
+          "roots": [tmp],
+          "filesystem_root": tmp,
+          "workdir": wd,
+          "requested_outputs": ["/filesystem/proj_a/output/submission.zip"],
+      })
+      joined = "\n".join(issues)
+      self.assertIn("missing /filesystem/proj_a/output/submission.zip", joined)
+      self.assertIn("Existing files found:", joined)
+      self.assertIn("proj_a/submission.zip", joined)
+      self.assertIn("other.csv", joined)
+
+      # 0-byte requested absolute path -> blocks as 0-byte
+      target = fs_root / "proj_a" / "output" / "submission.zip"
+      target.write_bytes(b"")
+      issues = _run_artifact_script({
+          "roots": [tmp],
+          "filesystem_root": tmp,
+          "workdir": wd,
+          "requested_outputs": ["/filesystem/proj_a/output/submission.zip"],
+      })
+      self.assertTrue(any("0-byte /filesystem/proj_a/output/submission.zip" in i for i in issues))
+
+      # Valid non-empty requested absolute path -> passes
+      with zipfile.ZipFile(target, "w") as zf:
+        zf.writestr("ok.csv", "k,v\n1,2\n")
+      issues = _run_artifact_script({
+          "roots": [tmp],
+          "filesystem_root": tmp,
+          "workdir": wd,
+          "requested_outputs": ["/filesystem/proj_a/output/submission.zip"],
+      })
+      self.assertEqual(issues, [])
+
+      # Missing relative path -> blocks with existing files
+      issues = _run_artifact_script({
+          "roots": [tmp],
+          "filesystem_root": tmp,
+          "workdir": wd,
+          "requested_outputs": ["output/results.csv"],
+      })
+      self.assertTrue(any("missing output/results.csv" in i for i in issues))
+
+      # Standalone submission.zip directly in workdir satisfies check with no generic error
+      with tempfile.TemporaryDirectory() as empty_root, tempfile.TemporaryDirectory() as wd2:
+        with zipfile.ZipFile(pathlib.Path(wd2) / "submission.zip", "w") as zf:
+          zf.writestr("data.txt", "ok")
+        issues = _run_artifact_script({
+            "roots": [empty_root],
+            "filesystem_root": empty_root,
+            "workdir": wd2,
+            "requested_outputs": ["submission.zip"],
+        })
+        self.assertEqual(issues, [])
+
+      # Empty roots + missing standalone submission.zip reports (none)
+      with tempfile.TemporaryDirectory() as empty_root, tempfile.TemporaryDirectory() as wd3:
+        issues = _run_artifact_script({
+            "roots": [empty_root],
+            "filesystem_root": empty_root,
+            "workdir": wd3,
+            "requested_outputs": ["submission.zip"],
+        })
+        joined = "\n".join(issues)
+        self.assertIn("missing submission.zip", joined)
+        self.assertIn("(none)", joined)
+
 
 class TestAgentPreFinishGate(unittest.TestCase):
   def test_pre_finish_gate_combines_summary_and_artifact_issues(self):
+    seen_cmds: list[str] = []
+
     async def fake_exec(cmd: str, timeout_sec: int):
+      seen_cmds.append(cmd)
       self.assertIn("python3 -c", cmd)
       self.assertNotIn("\x08", cmd)  # guard against literal backspace bug
       return {
@@ -372,6 +485,13 @@ class TestAgentPreFinishGate(unittest.TestCase):
     issues = asyncio.run(
         agent.pre_finish_gate("Shear: 120 kN. Allowable: 25 kip. TODO verify.")
     )
+    self.assertEqual(len(seen_cmds), 1)
+    parsed_cfg = json.loads(shlex.split(seen_cmds[0])[-1])
+    self.assertEqual(
+        parsed_cfg["requested_outputs"],
+        ["/filesystem/output/x.zip", "/filesystem/filesystem/output/x.zip"],
+    )
+    self.assertEqual(parsed_cfg["workdir"], "/")
     joined = "\n".join(issues)
     self.assertIn("placeholder", joined.lower())
     self.assertIn("SI & Imperial", joined)

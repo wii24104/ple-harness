@@ -142,6 +142,7 @@ How to work:
 - Write each deliverable at the exact path, filename, and format requested (if the task mentions both /filesystem/... and /filesystem/filesystem/..., write/mirror to both).
 - Produce office and binary formats (docx, xlsx, dxf, pdf, ifc, zip) with Python libraries in the container, and write a verification script to inspect every generated file's actual contents, row counts, and constraints.
 - NEVER submit stub files, minimal examples, hardcoded toy outputs, or partial placeholders. Before finishing, run any verification, simulation, geometry, or clash-check scripts provided by the task (if present in the workspace) and verify full entity/row coverage with 0 clashes/errors.
+- For layout, geometry, routing, CAD, or IFC tasks, run a Python geometry self-check script before finishing to confirm zero clashes/intersections (e.g., roads, routes, pipes, or trays vs. buildings, structure, or obstacles) and that all required clearances are satisfied.
 - Never report any number (cost, deflection, shear, ratio, count) in your deliverables or final summary unless you directly read it from your verified script stdout or output files.
 - You have about {minutes} minutes in total; the time left is shown after the results of your tools.
 
@@ -1004,6 +1005,71 @@ def _check_unit_consistency(final_text: str) -> list[str]:
   return issues
 
 
+URL_RE = re.compile(r"https?://\S+", re.I)
+ABS_OUTPUT_PATH_RE = re.compile(
+    r"(?<![A-Za-z0-9_.-])/(?:filesystem|app)(?:/[A-Za-z0-9_.-]+)*/"
+    r"(?:output|submission)/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*"
+)
+REL_OUTPUT_PATH_RE = re.compile(
+    r"(?<![A-Za-z0-9_./-])(?:output|submission)/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*"
+)
+STANDALONE_SUBMISSION_ZIP_RE = re.compile(
+    r"(?<![A-Za-z0-9_./-])submission\.zip(?![A-Za-z0-9_.-])", re.I
+)
+_TEMPLATE_STEMS = {"filename", "file", "your_file", "yourfile", "name", "xxx"}
+_TEMPLATE_EXTS = {"ext", "xxx"}
+
+
+def _is_concrete_output_path(path_str: str, after_char: str = "") -> bool:
+  """True when `path_str` names a concrete output file rather than a glob/template."""
+  if after_char in ("*", "{", "}", "<", ">", "?"):
+    return False
+  if ".." in path_str:
+    return False
+  name = posixpath.basename(path_str)
+  stem, dot, ext = name.rpartition(".")
+  if not dot or not stem or stem.startswith(".") or stem.endswith("."):
+    return False
+  if not re.fullmatch(r"[A-Za-z0-9]{1,8}", ext) or ext.isdigit():
+    return False
+  if stem.lower() in _TEMPLATE_STEMS or ext.lower() in _TEMPLATE_EXTS:
+    return False
+  return True
+
+
+def _extract_requested_outputs(instruction: str) -> list[str]:
+  """Extracts explicitly requested output file paths from a task instruction."""
+  text = URL_RE.sub(" ", instruction or "")
+  abs_paths: list[str] = []
+  seen_abs: set[str] = set()
+  for m in ABS_OUTPUT_PATH_RE.finditer(text):
+    raw = m.group(0).rstrip(".")
+    after = text[m.end() : m.end() + 1]
+    if _is_concrete_output_path(raw, after) and raw not in seen_abs:
+      seen_abs.add(raw)
+      abs_paths.append(raw)
+
+  rel_paths: list[str] = []
+  seen_rel: set[str] = set()
+  for m in REL_OUTPUT_PATH_RE.finditer(text):
+    raw = m.group(0).rstrip(".")
+    after = text[m.end() : m.end() + 1]
+    if not _is_concrete_output_path(raw, after):
+      continue
+    if raw in seen_rel:
+      continue
+    if any(ap.endswith("/" + raw) for ap in abs_paths):
+      continue
+    seen_rel.add(raw)
+    rel_paths.append(raw)
+
+  result = abs_paths + rel_paths
+  if STANDALONE_SUBMISSION_ZIP_RE.search(text):
+    if not any(posixpath.basename(p).lower() == "submission.zip" for p in result):
+      result.append("submission.zip")
+  return result
+
+
 def _instruction_requires_filesystem_mirror(instruction: str) -> bool:
   """True when the task references both `/filesystem/...` and `/filesystem/filesystem/...`."""
   text = instruction or ""
@@ -1018,6 +1084,9 @@ import ast, csv, hashlib, io, json, pathlib, re, sys, tokenize, zipfile
 cfg = json.loads(sys.argv[1]) if len(sys.argv) > 1 else {}
 root_specs = cfg.get("roots") or ["/filesystem", "/app/files", "/app/output"]
 check_mirror = bool(cfg.get("check_mirror", False))
+requested_outputs = cfg.get("requested_outputs") or []
+workdir_spec = cfg.get("workdir") or ""
+fs_root_spec = cfg.get("filesystem_root") or "/filesystem"
 
 EXCEL_ERR_RE = re.compile(r"(?:#ref!|#value!|#div/0!|#name\?|#n/a|#num!|#null!)", re.I)
 NAN_INF_RE = re.compile(r"[+-]?(?:nan|inf(?:inity)?)", re.I)
@@ -1114,7 +1183,7 @@ for r in roots:
         seen_paths.add(key)
         deliverables.append(p)
 
-if not deliverables:
+if not deliverables and not requested_outputs:
     issues.append("No deliverable files found under output/ or submission/ directories.")
 
 for p in deliverables:
@@ -1191,6 +1260,117 @@ if check_mirror:
                         issues.append(
                             f"Mirror content mismatch for {rel}: {p1} differs from {p2}"
                         )
+
+if requested_outputs:
+    skip_dirs = {".git", "__pycache__", ".venv", "venv", "node_modules"}
+    fs_root_path = pathlib.Path(fs_root_spec)
+    workdir_path = pathlib.Path(workdir_spec) if workdir_spec and workdir_spec != "/" else None
+    req_basenames = {pathlib.PurePosixPath(r).name.lower() for r in requested_outputs}
+
+    def resolve_requested_abs(req_str):
+        p = pathlib.Path(req_str)
+        if req_str.startswith("/filesystem/") and fs_root_spec != "/filesystem":
+            return fs_root_path / req_str[len("/filesystem/"):]
+        return p
+
+    def find_relative_matches(req_str):
+        matches = []
+        seen = set()
+        def add(cand):
+            try:
+                if not cand.is_file():
+                    return
+                key = str(cand.resolve())
+                if key not in seen:
+                    seen.add(key)
+                    matches.append(cand)
+            except OSError:
+                pass
+        if workdir_path is not None and workdir_path.exists():
+            add(workdir_path / req_str)
+        if "/" in req_str:
+            suffix = "/" + req_str.lstrip("/")
+            for d in deliverables:
+                if d.as_posix().endswith(suffix):
+                    add(d)
+            for r in roots:
+                add(r / req_str)
+        else:
+            target_name = req_str.lower()
+            for d in deliverables:
+                if d.name.lower() == target_name:
+                    add(d)
+            for r in roots:
+                add(r / req_str)
+                for p in sorted(r.rglob("*")):
+                    if any(part in skip_dirs for part in p.parts):
+                        continue
+                    if "/input/" in p.as_posix():
+                        continue
+                    if p.is_file() and p.name.lower() == target_name:
+                        add(p)
+        return matches
+
+    def format_existing_files():
+        found = []
+        seen = set()
+        def add_entry(path):
+            try:
+                if not path.is_file() or path.name == ".keep":
+                    return
+                key = str(path.resolve())
+                if key in seen:
+                    return
+                seen.add(key)
+                found.append(f"{path} ({path.stat().st_size} B)")
+            except OSError:
+                pass
+        for d in deliverables:
+            add_entry(d)
+        scan_roots = list(roots)
+        if workdir_path is not None and workdir_path.exists():
+            scan_roots.append(workdir_path)
+        for sr in scan_roots:
+            if len(found) >= 12:
+                break
+            for p in sorted(sr.rglob("*")):
+                if any(part in skip_dirs for part in p.parts):
+                    continue
+                if p.is_file() and p.name.lower() in req_basenames:
+                    add_entry(p)
+                if len(found) >= 12:
+                    break
+        if len(found) < 12 and workdir_path is not None and workdir_path.exists():
+            for sub in ("output", "submission"):
+                sd = workdir_path / sub
+                if sd.is_dir():
+                    for p in sorted(sd.rglob("*")):
+                        if p.is_file():
+                            add_entry(p)
+                        if len(found) >= 12:
+                            break
+        return ", ".join(found[:12]) if found else "(none)"
+
+    missing_or_empty = []
+    for req in requested_outputs:
+        if req.startswith("/"):
+            target = resolve_requested_abs(req)
+            if not target.is_file():
+                missing_or_empty.append(f"missing {req}")
+            elif target.stat().st_size == 0:
+                missing_or_empty.append(f"0-byte {req}")
+        else:
+            matches = find_relative_matches(req)
+            if not matches:
+                missing_or_empty.append(f"missing {req}")
+            elif all(m.stat().st_size == 0 for m in matches):
+                missing_or_empty.append(f"0-byte {req}")
+    if missing_or_empty:
+        existing_summary = format_existing_files()
+        for item in missing_or_empty:
+            issues.append(
+                f"Requested output not ready ({item}). Existing files found: {existing_summary}"
+            )
 
 print(json.dumps(issues))
 """
@@ -1339,10 +1519,13 @@ class Agent:
     issues.extend(_check_placeholder_issues(final_text))
     issues.extend(_check_unit_consistency(final_text))
     instruction = getattr(self.session, "instruction", "") or ""
+    workdir = getattr(self.session, "workdir", "") or ""
     cfg = {
         "roots": ["/filesystem", "/app/files", "/app/output"],
         "check_mirror": _instruction_requires_filesystem_mirror(instruction),
         "filesystem_root": "/filesystem",
+        "requested_outputs": _extract_requested_outputs(instruction),
+        "workdir": workdir,
     }
     cmd = (
         f"python3 -c {shlex.quote(_PRE_FINISH_CHECK_SCRIPT)} "
