@@ -1,23 +1,23 @@
 {
   "format": 1,
   "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-  "created": "2026-12-30T12:07:39Z",
+  "created": "2026-12-31T16:10:18Z",
   "harness": {
     "name": "custom-openai",
     "model_api": "gemini/gemini-3.5-flash-lite",
-    "tree": "012f8b2d5502fe13acc8cab5b5a80385bc7eef23e64f0b44e03f493af2c50277",
+    "tree": "033845901a819ebd4a0b494889d037a5ed0abe5e02d554614078f36a09f29313",
     "files": {
       ".gitignore": "100644 fda3ba9bfb473fac576abce66431240652b74131",
       "LICENSE": "100644 261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64",
       "README.md": "100644 a4fad72e81ca01ccd7ca9e8064cc5944a858a1eb",
       "requirements.txt": "100644 13ba6dbe5a230d71da63dd42ee49e86f580056dc",
-      "serve.py": "100644 5971741308ac78d16edde09d0ab5267159f03c11",
+      "serve.py": "100644 a16234415026a50182853f850a23c1aee50e373c",
       "submission.yaml": "100644 887a2956cc0dbdb48182f4a138011d6e0e4285b6",
       "taskbridge.py": "100644 26cc3d6cf8dbcaed859731ce9a6881f4ca8bfe40",
-      "tests/test_pre_finish_gate.py": "100644 a1f00011d272a91213c1404dbe0f19f671455906"
+      "tests/test_pre_finish_gate.py": "100644 38e599719393b5e75b77e5d60d7075a834b553a0"
     },
-    "commit": "df88170fd71c540318c2b4be33012a2bdcb07465",
-    "dirty": false
+    "commit": "524726338f5e6ee7ad9fedfd51e7a3f6e641c931",
+    "dirty": true
   },
   "tasks": {
     "wind-diaphragm-shear": {
@@ -133,28 +133,30 @@
       "skipped": []
     },
     "data-center-site-model": {
-      "run": "custom-openai-20261230-114459",
-      "trial": "data-center-site-model__zBdZTax",
+      "run": "custom-openai-20261231-154409",
+      "trial": "data-center-site-model__GEEGhfW",
       "ended": "ok",
       "reward": 0.0,
-      "tree": "012f8b2d5502fe13acc8cab5b5a80385bc7eef23e64f0b44e03f493af2c50277",
+      "tree": "033845901a819ebd4a0b494889d037a5ed0abe5e02d554614078f36a09f29313",
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
       "files": {
-        "app/files/frontier__DCBim__p6_002/submission/model.ifc": "b8da6610bc64a8b4e9d68c56f140470e988aaf2f"
+        "app/files/frontier__DCBim__p6_002/submission/model.ifc": "54cd55bd8deb8b5581218893a5229951764d4218"
       },
-      "final_message": "75dfa1b99f02a2a2e881218a8aceb3d9482d4bdf",
+      "final_message": "d2142fae1dc4278632f73e2804dfa0bb7a33c783",
       "deleted": [],
       "skipped": []
     },
     "frame-extension-method": {
-      "run": "custom-openai-20261230-114459",
-      "trial": "frame-extension-method__mbwxARf",
-      "ended": "harness: NonZeroAgentExitCodeError",
-      "reward": 0.0,
-      "tree": "012f8b2d5502fe13acc8cab5b5a80385bc7eef23e64f0b44e03f493af2c50277",
+      "run": "custom-openai-20261231-154409",
+      "trial": "frame-extension-method__N8TqDtZ",
+      "ended": "ok",
+      "reward": 0.2929,
+      "tree": "033845901a819ebd4a0b494889d037a5ed0abe5e02d554614078f36a09f29313",
       "dev_set": "85ad6d96fbf76ee64d9fb6339b3bf342b07128a2ebadc0a10f008c95dac01a48",
-      "files": {},
-      "final_message": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "files": {
+        "filesystem/field_eng__constructability_4d__blind/output/submission.zip": "74866694849f4f9ec2d415391d893ac9c8c85e54"
+      },
+      "final_message": "c3e223686b28cc81b7ad49c175712ed0d55a4dc3",
       "deleted": [],
       "skipped": []
     }
